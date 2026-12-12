@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-export default function SwipeCard({ profile, onLike, onDislike }) {
+export default function SwipeCard({ profile, onLike, onDislike, isMutual }) {
     const cardRef = useRef(null)
     const isSwiping = useRef(false)
     const startPos = useRef({ x: 0, y: 0 })
@@ -76,10 +76,30 @@ export default function SwipeCard({ profile, onLike, onDislike }) {
                 alt={profile.name}
                 style={{ width: '100%', height: '70%', objectFit: 'cover' }}
             />
+
+            {/* ОДИН блок padding: сюда вставляем и бейджик, и имя */}
             <div style={{ padding: '16px' }}>
+                {/* Бейджик взаимного лайка */}
+                {isMutual && (
+                    <div style={{
+                        display: 'inline-block',
+                        background: 'linear-gradient(45deg, #ff512f, #dd2476)',
+                        color: 'white',
+                        padding: '4px 12px',
+                        borderRadius: '20px',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        marginBottom: '8px',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                    }}>
+                        ❤️ Взаимный лайк!
+                    </div>
+                )}
+
                 <h3 style={{ margin: 0 }}>{profile.name}, {profile.age}</h3>
-                <p style={{ marginTop: '8px', color: '#555' }}>{profile.bio}</p>
+                <p style={{ marginTop: 8, color: '#555' }}>{profile.bio}</p>
             </div>
         </div>
     )
+
 }
