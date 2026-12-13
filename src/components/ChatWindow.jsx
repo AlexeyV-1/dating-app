@@ -7,8 +7,9 @@ export default function ChatWindow({ myId, partnerId, partnerName, onClose }) {
     const [loading, setLoading] = useState(true);
     const messagesEndRef = useRef(null);
 
-    // 1. Загрузка истории сообщений при открытии
     useEffect(() => {
+        let cancelled = false;
+
         const loadHistory = async () => {
             try {
                 const { data, error } = await supabase
@@ -20,19 +21,18 @@ export default function ChatWindow({ myId, partnerId, partnerName, onClose }) {
                     .order("created_at", { ascending: true });
 
                 if (error) throw error;
-                setMessages(data);
+                if (!cancelled) setMessages(data ?? []); // <-- скобки вернулись на место
             } catch (err) {
                 console.error("Ошибка загрузки истории:", err.message);
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
 
         loadHistory();
 
-        // 2. Подписка на новые сообщения (Realtime)
         const channel = supabase
-            .channel("chat_channel")
+            .channel(`chat-${myId}-${partnerId}`)
             .on(
                 "postgres_changes",
                 {
@@ -47,45 +47,47 @@ export default function ChatWindow({ myId, partnerId, partnerName, onClose }) {
                         (newMsg.from_user === partnerId && newMsg.to_user === myId);
 
                     if (isMyChat) {
-                        setMessages((prev) => [...prev, newMsg]);
+                        setMessages((prev) =>
+                            prev.some((m) => m.id === newMsg.id) ? prev : [...prev, newMsg]
+                        );
                     }
                 }
             )
             .subscribe((status) => {
-                console.log("Realtime статус:", status); // должно вывести SUBSCRIBED
+                console.log("Realtime статус:", status);
             });
 
-        return () => channel.unsubscribe();
+        return () => {
+            cancelled = true;
+            supabase.removeChannel(channel);
+        };
     }, [myId, partnerId]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     };
 
+    useEffect(() => {
+        scrollToBottom();
+    }, [messages]);
+
     const handleSend = async (e) => {
         e.preventDefault();
         if (!inputText.trim()) return;
 
-        const tempMsg = {
-            id: crypto.randomUUID(),
-            from_user: myId,
-            to_user: partnerId,
-            text: inputText,
-            created_at: new Date().toISOString(),
-        };
-
-        setMessages((prev) => [...prev, tempMsg]); // показываем сразу
+        const text = inputText.trim();
         setInputText("");
-        setTimeout(scrollToBottom, 100);
 
         try {
-            await supabase.from("messages").insert({
-                from_user: myId,
-                to_user: partnerId,
-                text: tempMsg.text,
-            });
+            const { error } = await supabase
+                .from("messages")
+                .insert({ from_user: myId, to_user: partnerId, text });
+
+            if (error) throw error;
+            // Сообщение НЕ добавляем локально — оно придёт по Realtime.
         } catch (err) {
             console.error("Не удалось отправить сообщение:", err.message);
+            setInputText(text); // вернули текст, если не отправилось
         }
     };
 

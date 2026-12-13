@@ -3,18 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import SwipeCard from "../components/SwipeCard";
 import ChatWindow from "../components/ChatWindow";
 
-const getCurrentUserId = () => {
-  let id = localStorage.getItem("my_user_id");
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem("my_user_id", id);
-  }
-  return id;
-};
-
-const MY_ID = getCurrentUserId();
-
-export default function FeedPage() {
+export default function FeedPage({ myId }) {
   const [profiles, setProfiles] = useState([]);
   const [mutualLikes, setMutualLikes] = useState(new Set());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -32,25 +21,37 @@ export default function FeedPage() {
 
         if (profilesError) throw profilesError;
 
+        // Моя анкета — лайки ищем на её ID, а не на мой user ID
+        const myProfile = allProfiles.find((p) => p.user_id === myId);
+        const myProfileId = myProfile?.id ?? null;
+
         const { data: myReactions, error: reactionsError } = await supabase
           .from("reactions")
           .select("to_profile_id")
-          .eq("from_user", MY_ID);
+          .eq("from_user", myId);
 
         if (reactionsError) throw reactionsError;
 
         const seenIds = new Set(myReactions.map((r) => r.to_profile_id));
-        const freshProfiles = allProfiles.filter((p) => !seenIds.has(p.id));
+        const freshProfiles = allProfiles.filter(
+          (p) => !seenIds.has(p.id) && p.user_id !== myId
+        );
 
-        const { data: peopleWhoLikedMe, error: mutualError } = await supabase
-          .from("reactions")
-          .select("from_user")
-          .eq("to_profile_id", MY_ID)
-          .eq("action", "like");
+        // «Меня лайкнули» = like на МОЮ анкету
+        if (myProfileId) {
+          const { data: peopleWhoLikedMe, error: mutualError } = await supabase
+            .from("reactions")
+            .select("from_user")
+            .eq("to_profile_id", myProfileId)
+            .eq("action", "like");
 
-        if (mutualError) throw mutualError;
+          if (mutualError) throw mutualError;
 
-        setMutualLikes(new Set(peopleWhoLikedMe.map((r) => r.from_user)));
+          setMutualLikes(new Set(peopleWhoLikedMe.map((r) => r.from_user)));
+        } else {
+          console.log("Моей анкеты нет в dating_info — взаимность не проверить");
+          setMutualLikes(new Set());
+        }
 
         if (freshProfiles.length > 0) {
           setProfiles(freshProfiles);
@@ -66,9 +67,8 @@ export default function FeedPage() {
     };
 
     fetchData();
-  }, []);
+  }, [myId]);
 
-  // Чат открывается от ФАКТА взаимности, а не от карточки в ленте
   useEffect(() => {
     if (mutualLikes.size > 0 && !activeChat) {
       const partnerId = [...mutualLikes][0];
@@ -84,7 +84,7 @@ export default function FeedPage() {
 
     try {
       await supabase.from("reactions").insert({
-        from_user: MY_ID,
+        from_user: myId,
         to_profile_id: target.id,
         action: action,
       });
@@ -99,13 +99,12 @@ export default function FeedPage() {
 
   const currentProfile = profiles[currentIndex];
   if (!currentProfile) {
-    // Даже если анкеты кончились, чат должен открываться
     return (
       <div style={{ padding: "20px" }}>
         Анкеты закончились 🎉
         {activeChat && (
           <ChatWindow
-            myId={MY_ID}
+            myId={myId}
             partnerId={activeChat.partnerId}
             partnerName={activeChat.partnerName}
             onClose={() => setActiveChat(null)}
@@ -115,7 +114,8 @@ export default function FeedPage() {
     );
   }
 
-  const isMutual = currentProfile.id === MY_ID && mutualLikes.size > 0;
+  // Плашка взаимности: этот человек лайкнул мою анкету
+  const isMutual = mutualLikes.has(currentProfile.user_id);
 
   return (
     <div style={{ position: "relative", minHeight: "100vh", background: "#f0f2f5" }}>
@@ -133,7 +133,7 @@ export default function FeedPage() {
 
       {activeChat && (
         <ChatWindow
-          myId={MY_ID}
+          myId={myId}
           partnerId={activeChat.partnerId}
           partnerName={activeChat.partnerName}
           onClose={() => setActiveChat(null)}
