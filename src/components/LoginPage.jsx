@@ -26,8 +26,12 @@ export default function LoginPage({ onLogin }) {
 
                 if (signUpError) {
                     setMessage("Ошибка регистрации: " + signUpError.message);
+                } else if (signUpData?.session) {
+                    // Подтверждение почты выключено — сессия уже создана, сразу входим
+                    onLogin(signUpData.user);
                 } else {
-                    setMessage("Аккаунт создан! Проверь почту, если нужно подтверждение.");
+                    // Подтверждение включено — сессии нет, просим войти ещё раз
+                    setMessage("Аккаунт создан! Нажми кнопку ещё раз, чтобы войти.");
                 }
             } else {
                 setMessage("Ошибка входа: " + error.message);
