@@ -5,26 +5,26 @@ const REQUEST_TIMEOUT = 8000;
 const MAX_ATTEMPTS = 3;
 
 async function withRetry(queryFn, label) {
-  let lastError;
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      const { data, error } = await queryFn().abortSignal(
-        AbortSignal.timeout(REQUEST_TIMEOUT)
-      );
-      if (error) throw error;
-      return data;
-    } catch (err) {
-      if (err.code) throw err;
-      lastError = err;
-      console.warn(
-        `${label}: попытка ${attempt} не удалась (${err.message || err.name}), повтор...`
-      );
-      if (attempt < MAX_ATTEMPTS) {
-        await new Promise((r) => setTimeout(r, attempt * 1000));
-      }
+    let lastError;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        try {
+            const { data, error } = await queryFn().abortSignal(
+                AbortSignal.timeout(REQUEST_TIMEOUT)
+            );
+            if (error) throw error;
+            return data;
+        } catch (err) {
+            if (err.code) throw err;
+            lastError = err;
+            console.warn(
+                `${label}: попытка ${attempt} не удалась (${err.message || err.name}), повтор...`
+            );
+            if (attempt < MAX_ATTEMPTS) {
+                await new Promise((r) => setTimeout(r, attempt * 1000));
+            }
+        }
     }
-  }
-  throw lastError;
+    throw lastError;
 }
 
 export default function ChatWindow({ myId, partnerId, partnerName, fullPage = false, onClose }) {
@@ -123,27 +123,27 @@ export default function ChatWindow({ myId, partnerId, partnerName, fullPage = fa
 
     const containerStyle = fullPage
         ? {
-              position: "fixed",
-              inset: 0,
-              background: "#fff",
-              display: "flex",
-              flexDirection: "column",
-              zIndex: 1000,
-          }
+            position: "fixed",
+            inset: 0,
+            background: "#fff",
+            display: "flex",
+            flexDirection: "column",
+            zIndex: 1000,
+        }
         : {
-              position: "fixed",
-              bottom: "20px",
-              right: "20px",
-              width: "350px",
-              height: "480px",
-              border: "1px solid #ddd",
-              borderRadius: "12px",
-              background: "#fff",
-              boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-              display: "flex",
-              flexDirection: "column",
-              zIndex: 1000,
-          };
+            position: "fixed",
+            bottom: "20px",
+            right: "20px",
+            width: "350px",
+            height: "480px",
+            border: "1px solid #ddd",
+            borderRadius: "12px",
+            background: "#fff",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+            display: "flex",
+            flexDirection: "column",
+            zIndex: 1000,
+        };
 
     return (
         <div style={containerStyle}>

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
+import CropModal from "../components/CropModal";
+import "./ProfilePage.css";
 
 const REQUEST_TIMEOUT = 4000;
 const MAX_ATTEMPTS = 6;
@@ -46,39 +48,6 @@ async function withRetryUpload(fn, label) {
   throw lastError;
 }
 
-function compressImage(file, maxSide = 800, quality = 0.8) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-      const w = Math.round(img.width * scale);
-      const h = Math.round(img.height * scale);
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-      canvas.toBlob(
-        (blob) => {
-          URL.revokeObjectURL(url);
-          if (blob) {
-            resolve(new File([blob], `photo_${Date.now()}.jpg`, { type: "image/jpeg" }));
-          } else {
-            reject(new Error("Не удалось сжать фото"));
-          }
-        },
-        "image/jpeg",
-        quality
-      );
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Не удалось прочитать файл"));
-    };
-    img.src = url;
-  });
-}
-
 export default function ProfilePage({ myId, onDeleteProfile }) {
   const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
@@ -97,9 +66,12 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
 
-  // Состояние смены фото
-  const [newFile, setNewFile] = useState(null);
-  const [newPreview, setNewPreview] = useState(null);
+  // Галерея: [{ type: 'url', url } | { type: 'file', file, preview }]
+  const [photoList, setPhotoList] = useState([]);
+  const [cropFile, setCropFile] = useState(null); // файл, ожидающий обрезки
+
+  // Какое фото показываем крупно в режиме просмотра
+  const [viewIndex, setViewIndex] = useState(0);
 
   // Состояние удаления
   const [deleting, setDeleting] = useState(false);
@@ -111,6 +83,7 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
     const fetchProfile = async () => {
       setLoading(true);
       setError(null);
+      setViewIndex(0); // после перезагрузки показываем главное фото
 
       try {
         const profiles = await withRetry(
@@ -184,8 +157,14 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
       age: profile.age ?? "",
       description: profile.bio ?? "",
     });
-    setNewFile(null);
-    setNewPreview(null);
+    // Существующие фото анкеты + fallback на старое одиночное photo_url
+    const existing =
+      profile.photos?.length
+        ? profile.photos
+        : profile.photo_url
+          ? [profile.photo_url]
+          : [];
+    setPhotoList(existing.map((url) => ({ type: "url", url })));
     setSaveError(null);
     setEditing(true);
   };
@@ -193,13 +172,36 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
   const handleEditFile = (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (f.size > 5 * 1024 * 1024) {
-      setSaveError("Файл больше 5 МБ — выбери поменьше");
+    if (f.size > 15 * 1024 * 1024) {
+      setSaveError("Файл больше 15 МБ — выбери поменьше");
       return;
     }
-    setNewFile(f);
-    setNewPreview(URL.createObjectURL(f));
+    setCropFile(f); // открываем обрезку вместо немедленного выбора
     setSaveError(null);
+  };
+
+  const handleCropped = (blob) => {
+    setPhotoList((list) => [
+      ...list,
+      { type: "file", file: blob, preview: URL.createObjectURL(blob) },
+    ]);
+    setCropFile(null);
+  };
+
+  const handleRemovePhoto = (index) => {
+    setPhotoList((list) => {
+      const item = list[index];
+      if (item.type === "file") URL.revokeObjectURL(item.preview);
+      return list.filter((_, i) => i !== index);
+    });
+  };
+
+  const handleMakeMain = (index) => {
+    setPhotoList((list) => {
+      const copy = [...list];
+      const [item] = copy.splice(index, 1);
+      return [item, ...copy];
+    });
   };
 
   const handleSave = async (e) => {
@@ -213,36 +215,41 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
     setSaveError(null);
 
     try {
-      const updates = {
-        name: form.name.trim(),
-        age: form.age ? Number(form.age) : null,
-        bio: form.description.trim(),
-      };
-
+      // Загружаем новые файлы, собираем итоговый список ссылок
+      const urls = [];
       let photoFailed = false;
-      if (newFile) {
-        const prepared = await compressImage(newFile);
-        const ext = "jpg";
-        const path = `${myId}/${Date.now()}.${ext}`;
+      let uploadedIndex = 0;
 
+      for (const item of photoList) {
+        if (item.type === "url") {
+          urls.push(item.url);
+          continue;
+        }
+
+        const path = `${myId}/${Date.now()}_${uploadedIndex++}.jpg`;
         try {
           const { error: uploadError } = await withRetryUpload(
             () =>
-              supabase.storage.from("avatars").upload(path, prepared, {
+              supabase.storage.from("avatars").upload(path, item.file, {
                 upsert: true,
               }),
             "Загрузка фото"
           );
           if (uploadError) throw uploadError;
-
-          updates.photo_url = supabase.storage
-            .from("avatars")
-            .getPublicUrl(path).data.publicUrl;
+          urls.push(supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl);
         } catch (uploadErr) {
-          console.warn("Фото не загрузилось, сохраняем анкету со старым:", uploadErr);
+          console.warn("Фото не загрузилось:", uploadErr);
           photoFailed = true;
         }
       }
+
+      const updates = {
+        name: form.name.trim(),
+        age: form.age ? Number(form.age) : null,
+        bio: form.description.trim(),
+        photo_url: urls[0] ?? null, // главное фото — первое
+        photos: urls,
+      };
 
       const data = await withRetry(
         () =>
@@ -256,11 +263,12 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
 
       if (data && data[0]) {
         setProfile(data[0]);
+        setViewIndex(0);
         setEditing(false);
         if (photoFailed) {
           window.alert(
-            "Новое фото не загрузилось из-за сети — в анкете осталось прежнее. " +
-              "Попробуй загрузить его ещё раз через редактирование."
+            "Часть новых фото не загрузилась из-за сети — они не попали в галерею. " +
+              "Попробуй добавить их ещё раз через редактирование."
           );
         }
       } else {
@@ -323,30 +331,25 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
 
   if (error) {
     return (
-      <div style={{ padding: "20px" }}>
-        <p style={{ color: "#555" }}>{error}</p>
-        <button onClick={() => setReloadKey((k) => k + 1)}>Обновить</button>
+      <div className="page">
+        <p className="muted-text">{error}</p>
+        <button className="btn btn-outline" onClick={() => setReloadKey((k) => k + 1)}>
+          Обновить
+        </button>
       </div>
     );
   }
 
   if (!profile) {
     return (
-      <div style={{ padding: "20px", maxWidth: "500px", margin: "0 auto" }}>
-        <h2>Мой профиль</h2>
-        <p style={{ color: "#888" }}>
+      <div className="page">
+        <h2 className="page-title">Мой профиль</h2>
+        <p className="muted-text">
           У тебя пока нет анкеты. Создай её, чтобы попасть в чужие ленты!
         </p>
         <button
+          className="btn btn-gradient btn-gap-top"
           onClick={() => (onDeleteProfile ? onDeleteProfile() : navigate("/create-profile"))}
-          style={{
-            padding: "10px 20px",
-            background: "#fd5068",
-            color: "#fff",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer",
-          }}
         >
           Создать анкету
         </button>
@@ -357,162 +360,115 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
   // ---------- Форма редактирования ----------
   if (editing) {
     return (
-      <div style={{ padding: "20px", maxWidth: "500px", margin: "0 auto" }}>
-        <h2 style={{ marginTop: 0 }}>Редактирование анкеты</h2>
+      <div className="page">
+        <h2 className="page-title" style={{ marginTop: 0 }}>Редактирование анкеты</h2>
 
-        <form
-          onSubmit={handleSave}
-          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
-        >
-          <label
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              cursor: "pointer",
-            }}
-          >
-            {newPreview ? (
-              <img
-                src={newPreview}
-                alt="Новое фото"
-                style={{
-                  width: "80px",
-                  height: "80px",
-                  borderRadius: "12px",
-                  objectFit: "cover",
-                }}
-              />
-            ) : profile.photo_url ? (
-              <img
-                src={profile.photo_url}
-                alt="Текущее фото"
-                style={{
-                  width: "80px",
-                  height: "80px",
-                  borderRadius: "12px",
-                  objectFit: "cover",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: "80px",
-                  height: "80px",
-                  borderRadius: "12px",
-                  background: "#fce4ec",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "28px",
-                  color: "#e91e63",
-                }}
-              >
-                +
+        <form onSubmit={handleSave} className="edit-form">
+          <div className="gallery-edit">
+            {photoList.map((item, i) => (
+              <div key={item.type === "url" ? item.url : item.preview} className="gallery-item">
+                <img
+                  src={item.type === "url" ? item.url : item.preview}
+                  alt={i === 0 ? "Главное фото" : "Фото"}
+                  className="gallery-thumb"
+                />
+                {i === 0 && <span className="gallery-badge">Главное</span>}
+                {i !== 0 && (
+                  <button
+                    type="button"
+                    className="gallery-btn"
+                    title="Сделать главным"
+                    onClick={() => handleMakeMain(i)}
+                  >
+                    ★
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="gallery-btn gallery-btn-remove"
+                  title="Удалить"
+                  onClick={() => handleRemovePhoto(i)}
+                >
+                  ✕
+                </button>
               </div>
-            )}
-            <span style={{ color: "#666" }}>
-              {newPreview
-                ? "Заменить фото"
-                : profile.photo_url
-                  ? "Изменить фото"
-                  : "Добавить фото"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleEditFile}
-              style={{ display: "none" }}
-            />
-          </label>
+            ))}
 
-          <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            {photoList.length < 6 && (
+              <label className="gallery-add">
+                +
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleEditFile}
+                  style={{ display: "none" }}
+                />
+              </label>
+            )}
+
+            <span className="gallery-hint">
+              Плюс — добавить фото и выбрать область. Звёздочка — сделать главным,
+              крестик — удалить. Главное фото видно в ленте первым. До 6 фото.
+            </span>
+          </div>
+
+          {cropFile && (
+            <CropModal
+              file={cropFile}
+              onCropped={handleCropped}
+              onCancel={() => setCropFile(null)}
+            />
+          )}
+
+          <label className="field">
             Имя *
             <input
               type="text"
+              className="input"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               maxLength={50}
-              style={{
-                padding: "10px",
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                outline: "none",
-              }}
             />
           </label>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+          <label className="field">
             Возраст
             <input
               type="number"
+              className="input"
               min={14}
               max={99}
               value={form.age}
               onChange={(e) => setForm({ ...form, age: e.target.value })}
-              style={{
-                padding: "10px",
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                outline: "none",
-              }}
             />
           </label>
 
-          <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+          <label className="field">
             О себе
             <textarea
               rows={4}
               maxLength={500}
+              className="input textarea"
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Расскажи о себе..."
-              style={{
-                padding: "10px",
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                outline: "none",
-                resize: "vertical",
-                fontFamily: "inherit",
-              }}
             />
-            <span style={{ fontSize: "0.75em", color: "#999", textAlign: "right" }}>
+            <span className={`char-counter${form.description.length >= 500 ? " limit" : ""}`}>
               {form.description.length}/500
             </span>
           </label>
 
-          {saveError && (
-            <div style={{ color: "#d32f2f", fontSize: "0.9em" }}>{saveError}</div>
-          )}
+          {saveError && <div className="field-error">{saveError}</div>}
 
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              type="submit"
-              disabled={saving}
-              style={{
-                flex: 1,
-                padding: "10px",
-                background: saving ? "#f8a5b0" : "#fd5068",
-                color: "#fff",
-                border: "none",
-                borderRadius: "8px",
-                cursor: saving ? "default" : "pointer",
-              }}
-            >
+          <div className="form-row">
+            <button type="submit" className="btn btn-gradient" disabled={saving}>
               {saving ? "Сохраняю..." : "Сохранить"}
             </button>
             <button
               type="button"
+              className="btn btn-outline"
               onClick={() => setEditing(false)}
               disabled={saving}
-              style={{
-                flex: 1,
-                padding: "10px",
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                background: "#fff",
-                cursor: "pointer",
-              }}
             >
               Отмена
             </button>
@@ -523,166 +479,92 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
   }
 
   // ---------- Просмотр анкеты ----------
-  return (
-    <div style={{ padding: "20px", maxWidth: "500px", margin: "0 auto" }}>
-      <h2 style={{ marginTop: 0 }}>Мой профиль</h2>
+  // Галерея для просмотра: photos из базы либо старое одиночное фото
+  const galleryPhotos = profile.photos?.length
+    ? profile.photos
+    : profile.photo_url
+      ? [profile.photo_url]
+      : [];
+  // Страховка от «висячего» индекса, если фото стало меньше
+  const currentPhoto = galleryPhotos[Math.min(viewIndex, galleryPhotos.length - 1)];
 
-      <div
-        style={{
-          background: "#fff",
-          borderRadius: "16px",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-          overflow: "hidden",
-        }}
-      >
-        {profile.photo_url ? (
-          <img
-            src={profile.photo_url}
-            alt="Аватар"
-            style={{ width: "100%", height: "280px", objectFit: "cover" }}
-          />
+  return (
+    <div className="page">
+      <h2 className="page-title" style={{ marginTop: 0 }}>Мой профиль</h2>
+
+      <div className="profile-card">
+        {currentPhoto ? (
+          <img src={currentPhoto} alt="Фото профиля" className="profile-photo" />
         ) : (
-          <div
-            style={{
-              height: "120px",
-              background: "#fce4ec",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "48px",
-              color: "#e91e63",
-            }}
-          >
+          <div className="photo-fallback">
             {profile.name?.charAt(0).toUpperCase() ?? "?"}
           </div>
         )}
 
-        <div style={{ padding: "16px" }}>
-          <div style={{ fontWeight: "bold", fontSize: "20px" }}>
+        {galleryPhotos.length > 0 && (
+          <div className="profile-thumbs">
+            {galleryPhotos.map((url, i) => (
+              <button
+                key={url}
+                type="button"
+                className={`profile-thumb${i === Math.min(viewIndex, galleryPhotos.length - 1) ? " active" : ""}`}
+                onClick={() => setViewIndex(i)}
+                title={`Фото ${i + 1}`}
+              >
+                <img src={url} alt={`Фото ${i + 1}`} />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="profile-info">
+          <div className="profile-name">
             {profile.name}
-            {profile.age && (
-              <span style={{ color: "#888", fontWeight: "normal" }}>
-                , {profile.age}
-              </span>
-            )}
+            {profile.age && <span className="profile-age">, {profile.age}</span>}
           </div>
           {profile.bio ? (
-            <div style={{ marginTop: "8px", color: "#555" }}>
-              {profile.bio}
-            </div>
+            <div className="profile-bio">{profile.bio}</div>
           ) : (
-            <div style={{ marginTop: "8px", color: "#aaa", fontStyle: "italic" }}>
-              О себе пока ничего не написано
-            </div>
+            <div className="bio-empty">О себе пока ничего не написано</div>
           )}
         </div>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr",
-          gap: "10px",
-          marginTop: "16px",
-        }}
-      >
+      <div className="stats-grid">
         <StatCard label="Лайков получил" value={stats.likesReceived} />
         <StatCard label="Лайков поставил" value={stats.likesSent} />
         <StatCard label="Сообщений отправил" value={stats.messagesSent} />
       </div>
 
-      <button
-        onClick={startEditing}
-        style={{
-          marginTop: "16px",
-          width: "100%",
-          padding: "10px",
-          border: "1px solid #ddd",
-          borderRadius: "8px",
-          background: "#fff",
-          cursor: "pointer",
-        }}
-      >
+      <button className="btn btn-outline btn-gap-top" onClick={startEditing}>
         Редактировать анкету
       </button>
 
       <button
+        className="btn btn-danger btn-gap-sm"
         onClick={handleDeleteClick}
         disabled={deleting}
-        style={{
-          marginTop: "8px",
-          width: "100%",
-          padding: "10px",
-          border: "1px solid #f3c1c1",
-          borderRadius: "8px",
-          background: deleting ? "#fdecec" : "#fff",
-          color: "#d32f2f",
-          cursor: deleting ? "default" : "pointer",
-        }}
       >
         {deleting ? "Удаляю..." : "Удалить анкету"}
       </button>
 
       {confirmDelete && (
-        <div
-          onClick={() => !deleting && setConfirmDelete(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "20px",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "#fff",
-              borderRadius: "16px",
-              padding: "24px",
-              maxWidth: "380px",
-              width: "100%",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
-            }}
-          >
-            <div style={{ fontSize: "36px", textAlign: "center" }}>⚠️</div>
-            <h3 style={{ margin: "12px 0 8px", textAlign: "center" }}>
-              Удалить анкету?
-            </h3>
-            <p style={{ margin: 0, color: "#666", fontSize: "0.9em", textAlign: "center" }}>
+        <div className="modal-overlay" onClick={() => !deleting && setConfirmDelete(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-icon">⚠️</div>
+            <h3 className="modal-title">Удалить анкету?</h3>
+            <p className="modal-text">
               Она исчезнет из чужих лент, а все твои лайки и реакции сотрутся.
               Действие необратимо.
             </p>
-            <div style={{ display: "flex", gap: "8px", marginTop: "20px" }}>
-              <button
-                onClick={handleDelete}
-                disabled={deleting}
-                style={{
-                  flex: 1,
-                  padding: "10px",
-                  border: "none",
-                  borderRadius: "8px",
-                  background: deleting ? "#f8a5b0" : "#fd5068",
-                  color: "#fff",
-                  cursor: deleting ? "default" : "pointer",
-                }}
-              >
+            <div className="modal-row">
+              <button className="btn btn-gradient" onClick={handleDelete} disabled={deleting}>
                 {deleting ? "Удаляю..." : "Удалить"}
               </button>
               <button
+                className="btn btn-outline"
                 onClick={() => setConfirmDelete(false)}
                 disabled={deleting}
-                style={{
-                  flex: 1,
-                  padding: "10px",
-                  border: "1px solid #ddd",
-                  borderRadius: "8px",
-                  background: "#fff",
-                  cursor: deleting ? "default" : "pointer",
-                }}
               >
                 Отмена
               </button>
@@ -696,21 +578,9 @@ export default function ProfilePage({ myId, onDeleteProfile }) {
 
 function StatCard({ label, value }) {
   return (
-    <div
-      style={{
-        background: "#fff",
-        borderRadius: "12px",
-        boxShadow: "0 1px 4px rgba(0,0,0,0.08)",
-        padding: "12px",
-        textAlign: "center",
-      }}
-    >
-      <div style={{ fontSize: "22px", fontWeight: "bold", color: "#e91e63" }}>
-        {value}
-      </div>
-      <div style={{ fontSize: "0.75em", color: "#888", marginTop: "4px" }}>
-        {label}
-      </div>
+    <div className="stat-card">
+      <div className="stat-value">{value}</div>
+      <div className="stat-label">{label}</div>
     </div>
   );
 }

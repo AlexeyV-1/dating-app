@@ -6,6 +6,7 @@ import FeedPage from "./pages/FeedPage";
 import ProfilePage from "./pages/ProfilePage";
 import ChatsPage from "./pages/ChatsPage";
 import CreateProfilePage from "./pages/CreateProfilePage";
+import "./components/Navbar.css"; // стили шапки теперь живут здесь
 
 export default function App() {
     const [user, setUser] = useState(null);
@@ -15,7 +16,7 @@ export default function App() {
     useEffect(() => {
         // Прогрев: лёгкий реальный запрос заранее открывает соединение с Supabase,
         // чтобы первый запрос страниц не упирался в холодный канал
-        ;(async () => {
+        ; (async () => {
             try {
                 await supabase.from("dating_info").select("id").limit(1);
             } catch {
@@ -46,20 +47,20 @@ export default function App() {
 
         setHasProfile(null) // пока не знаем — считаем, что нет
 
-        ;(async () => {
-            try {
-                const { data, error } = await supabase
-                    .from("dating_info")
-                    .select("id")
-                    .eq("user_id", user.id)
-                    .limit(1)
+            ; (async () => {
+                try {
+                    const { data, error } = await supabase
+                        .from("dating_info")
+                        .select("id")
+                        .eq("user_id", user.id)
+                        .limit(1)
 
-                if (!error) setHasProfile(!!(data && data[0]))
-            } catch (err) {
-                console.warn("Проверка анкеты не удалась:", err)
-                // при сбое сети держим hasProfile = null: покажем «Загрузка...», а не пустую форму
-            }
-        })()
+                    if (!error) setHasProfile(!!(data && data[0]))
+                } catch (err) {
+                    console.warn("Проверка анкеты не удалась:", err)
+                    // при сбое сети держим hasProfile = null: покажем «Загрузка...», а не пустую форму
+                }
+            })()
     }, [user])
 
     const handleLogout = async () => {
@@ -92,10 +93,10 @@ export default function App() {
     return (
         <BrowserRouter>
             <nav className="nav">
-                <NavLink to="/">Лента</NavLink>
+                <NavLink to="/" end>Лента</NavLink>
                 <NavLink to="/chats">Чаты</NavLink>
                 <NavLink to="/profile">Мой профиль</NavLink>
-                <button onClick={handleLogout} style={{ marginLeft: 'auto' }}>
+                <button className="logout-btn" onClick={handleLogout}>
                     Выйти
                 </button>
             </nav>
