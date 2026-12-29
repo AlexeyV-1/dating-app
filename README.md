@@ -1,16 +1,67 @@
-# React + Vite
+# <!-- TODO: название приложения --> 💘
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+> Знакомства, свайпы и анкеты — проект на React + Supabase.
 
-Currently, two official plugins are available:
+## О проекте
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Приложение для знакомств: лента анкет, свайп-взаимодействие, профили и мэтчинг. Сейчас проект находится на этапе **портфолио** — он показывает весь ключевой функционал, но в продакшене пока не работает. Цель — довести его до полноценной рабочей версии, которой смогут пользоваться реальные люди.
 
-## React Compiler
+## Стек
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **React** — интерфейс, компонентная архитектура
+- **Supabase** — база данных (PostgreSQL), авторизация и хранение данных
+- **JavaScript (ES6+)**, HTML, CSS
 
-## Expanding the Oxlint configuration
+## Возможности
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- Лента анкет с карточками пользователей
+- Свайп (лайк / скип) с обработкой мэтчей
+- Страницы профилей
+- Регистрация и вход через Supabase Auth
+
+## Запуск локально
+
+```bash
+# 1. Клонировать репозиторий
+git clone https://github.com/<username>/<repo>.git
+cd <repo>
+
+# 2. Установить зависимости
+npm install
+
+# 3. Настроить переменные окружения
+# Создай файл .env.local в корне проекта:
+REACT_APP_SUPABASE_URL=your_supabase_url
+REACT_APP_SUPABASE_ANON_KEY=your_supabase_anon_key
+
+# 4. Запустить dev-сервер
+npm start
+```
+
+После запуска приложение откроется на `http://localhost:3000`.
+
+> Не забудь также развернуть схему БД (таблицы анкет, лайков и мэтчей) в своём проекте Supabase.
+
+## Структура проекта
+
+```
+src/
+├── components/   # компоненты: лента анкет, карточка, свайп и т.д.
+├── pages/        # страницы: профиль, лента, вход
+├── services/     # работа с Supabase API
+└── ...
+```
+
+## Планы (от портфолио к продакшену)
+
+- [ ] Настроить продакшен-сборку и деплой (Vercel / Netlify / GitHub Pages)
+- [ ] Перенести ключи Supabase в безопасное окружение, настроить RLS-политики в БД
+- [ ] Загрузка и хранение фото профилей
+- [ ] Уведомления о новых мэтчах
+- [ ] Мобильная адаптация и PWA
+- [ ] Модерация контента и жалобы
+- [ ] Аналитика и метрики
+
+## Разработка с помощью ИИ
+
+Проект разработан **с использованием AI-инструментов**: ИИ помогал с генерацией кода, архитектурными решениями и отладкой. Человек — автор идеи, дизайна и финальных решений, ИИ — верный второй пилот 🤝
