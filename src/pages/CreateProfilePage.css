@@ -1,0 +1,143 @@
+.create-page {
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 24px 16px;
+}
+
+.create-title {
+    font-size: 26px;
+    margin: 0;
+}
+
+.create-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+/* Блок фото */
+.photo-block {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.photo-label {
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.photo-preview {
+    width: 96px;
+    height: 120px;
+    border-radius: 16px;
+    object-fit: cover;
+    display: block;
+}
+
+.photo-add {
+    width: 96px;
+    height: 120px;
+    border-radius: 16px;
+    border: 2px dashed #ffc2cf;
+    background: #fff0f3;
+    color: #f43f5e;
+    font-size: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease;
+    box-sizing: border-box;
+}
+
+.photo-label:hover .photo-add {
+    background: #ffe3ea;
+}
+
+.photo-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.photo-hint {
+    font-size: 13px;
+    color: #8a8a99;
+    margin: 0;
+}
+
+/* Поля */
+.field {
+    margin-bottom: 16px;
+}
+
+.field label {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.field input,
+.field textarea {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid #ececf1;
+    border-radius: 12px;
+    font-size: 15px;
+    font-family: inherit;
+    outline: none;
+    background: #fff;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease;
+}
+
+.field input:focus,
+.field textarea:focus {
+    border-color: #f43f5e;
+}
+
+.field textarea {
+    resize: vertical;
+    min-height: 110px;
+}
+
+.field .counter {
+    text-align: right;
+    font-size: 12px;
+    color: #8a8a99;
+    margin-top: 4px;
+}
+
+.field-error {
+    color: #e63946;
+    font-size: 13px;
+    margin-top: 4px;
+    margin-bottom: 8px;
+}
+
+/* Кнопка отправки */
+.create-submit {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fd5068, #fb7185);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.create-submit:hover {
+    filter: brightness(1.05);
+}
+
+.create-submit:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}

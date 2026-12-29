@@ -31,6 +31,9 @@ async function withRetry(queryFn, label) {
   throw lastError;
 }
 
+// Забаненные анкеты в ленту не попадают; анкеты без роли не теряем
+const NOT_BANNED = "role.is.null,role.neq.banned";
+
 export default function FeedPage({ myId }) {
   const [profiles, setProfiles] = useState([]);
   const [likedMe, setLikedMe] = useState([]); // [{ from_user, name }]
@@ -55,6 +58,7 @@ export default function FeedPage({ myId }) {
             supabase
               .from("dating_info")
               .select("*")
+              .or(NOT_BANNED)
               .order("created_at", { ascending: false }),
           "Лента анкет"
         );
@@ -135,27 +139,27 @@ export default function FeedPage({ myId }) {
   }, [myId, reloadKey]);
 
   const handleAction = async (action) => {
-  const target = profiles[currentIndex];
-  if (!target) return;
+    const target = profiles[currentIndex];
+    if (!target) return;
 
-  setDirection(action === "like" ? "right" : "left");
-  setCurrentIndex((i) => i + 1);
+    setDirection(action === "like" ? "right" : "left");
+    setCurrentIndex((i) => i + 1);
 
-  // upsert вместо insert: если реакция уже есть (второй круг ленты
-  // или откат назад) — обновляем действие, а не падаем с 409.
-  const { error: saveError } = await supabase
-    .from("reactions")
-    .upsert(
-      { from_user: myId, to_profile_id: target.id, action },
-      { onConflict: "from_user,to_profile_id" }
-    );
+    // upsert вместо insert: если реакция уже есть (второй круг ленты
+    // или откат назад) — обновляем действие, а не падаем с 409.
+    const { error: saveError } = await supabase
+      .from("reactions")
+      .upsert(
+        { from_user: myId, to_profile_id: target.id, action },
+        { onConflict: "from_user,to_profile_id" }
+      );
 
-  if (saveError) {
-    console.error("Не удалось сохранить реакцию:", saveError.message);
-  } else {
-    console.log(`Сохранено: ${action} → ${target.name}`);
-  }
-};
+    if (saveError) {
+      console.error("Не удалось сохранить реакцию:", saveError.message);
+    } else {
+      console.log(`Сохранено: ${action} → ${target.name}`);
+    }
+  };
 
   // Откат на предыдущую анкету: возвращаем индекс и стираем последнюю реакцию,
   // чтобы выбор можно было сделать заново. Карточка въезжает слева.
@@ -192,6 +196,7 @@ export default function FeedPage({ myId }) {
           supabase
             .from("dating_info")
             .select("*")
+            .or(NOT_BANNED)
             .order("created_at", { ascending: false }),
         "Лента анкет"
       );

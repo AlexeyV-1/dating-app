@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import "./CreateProfilePage.css";
 
 const REQUEST_TIMEOUT = 4000;
 const MAX_ATTEMPTS = 6;
@@ -106,8 +107,18 @@ export default function CreateProfilePage({ myId, onCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!file) {
+      setError("Добавьте фото — без него анкету создать нельзя");
+      return;
+    }
     if (!name.trim()) {
       setError("Имя не может быть пустым");
+      return;
+    }
+
+    const ageNum = Number(age);
+    if (!age || Number.isNaN(ageNum) || ageNum < 18 || ageNum > 99) {
+      setError("Возраст должен быть от 18 до 99");
       return;
     }
 
@@ -115,49 +126,39 @@ export default function CreateProfilePage({ myId, onCreated }) {
     setError(null);
 
     try {
-      const insert = {
-        user_id: myId,
-        name: name.trim(),
-        age: age ? Number(age) : null,
-        bio: bio.trim(),
-      };
+      // Фото обязательно: при неудаче загрузки анкету не создаём,
+      // чтобы не было анкет без фото
+      const prepared = await compressImage(file);
+      const path = `${myId}/${Date.now()}.jpg`;
 
-      let photoFailed = false;
-      if (file) {
-        const prepared = await compressImage(file);
-        const path = `${myId}/${Date.now()}.jpg`;
+      await withRetryUpload(
+        () =>
+          supabase.storage.from("avatars").upload(path, prepared, {
+            upsert: true,
+          }),
+        "Загрузка фото"
+      );
 
-        try {
-          const { error: uploadError } = await withRetryUpload(
-            () =>
-              supabase.storage.from("avatars").upload(path, prepared, {
-                upsert: true,
-              }),
-            "Загрузка фото"
-          );
-          if (uploadError) throw uploadError;
-
-          insert.photo_url = supabase.storage
-            .from("avatars")
-            .getPublicUrl(path).data.publicUrl;
-        } catch (uploadErr) {
-          console.warn("Фото не загрузилось, создаём анкету без него:", uploadErr);
-          photoFailed = true;
-        }
-      }
+      const photoUrl = supabase.storage
+        .from("avatars")
+        .getPublicUrl(path).data.publicUrl;
 
       const data = await withRetry(
-        () => supabase.from("dating_info").insert(insert).select(),
+        () =>
+          supabase
+            .from("dating_info")
+            .insert({
+              user_id: myId,
+              name: name.trim(),
+              age: ageNum,
+              bio: bio.trim(),
+              photo_url: photoUrl,
+            })
+            .select(),
         "Создание анкеты"
       );
 
       if (data && data[0]) {
-        if (photoFailed) {
-          window.alert(
-            "Анкета создана, но фото не загрузилось из-за сети. " +
-              "Добавить его можно позже через редактирование профиля."
-          );
-        }
         onCreated();
       } else {
         setError("Не удалось создать анкету — попробуй ещё раз");
@@ -175,150 +176,87 @@ export default function CreateProfilePage({ myId, onCreated }) {
   };
 
   return (
-    <div style={{ padding: "20px", maxWidth: "500px", margin: "0 auto" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Создание анкеты</h2>
-        <button
-          onClick={handleLogout}
-          style={{
-            padding: "8px 14px",
-            border: "1px solid #ddd",
-            borderRadius: "8px",
-            background: "#fff",
-            cursor: "pointer",
-          }}
-        >
+    <div className="create-page">
+      <div className="create-header">
+        <h1 className="create-title">Создание анкеты</h1>
+        <button className="admin-btn" onClick={handleLogout}>
           Выйти
         </button>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "16px" }}
-      >
-        <label
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            cursor: "pointer",
-          }}
-        >
-          {preview ? (
-            <img
-              src={preview}
-              alt="Превью фото"
-              style={{
-                width: "80px",
-                height: "80px",
-                borderRadius: "12px",
-                objectFit: "cover",
-              }}
-            />
-          ) : (
-            <div
-              style={{
-                width: "80px",
-                height: "80px",
-                borderRadius: "12px",
-                background: "#fce4ec",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "28px",
-                color: "#e91e63",
-              }}
-            >
-              +
-            </div>
-          )}
-          <span style={{ color: "#666" }}>
-            {preview ? "Заменить фото" : "Добавить фото (необязательно)"}
-          </span>
+      <form onSubmit={handleSubmit} noValidate>
+        <div className="photo-block">
+          <label className="photo-label">
+            {preview ? (
+              <img className="photo-preview" src={preview} alt="Превью фото" />
+            ) : (
+              <span className="photo-add">+</span>
+            )}
+          </label>
           <input
             type="file"
             accept="image/*"
             onChange={handleFile}
             style={{ display: "none" }}
+            id="photo-input"
           />
-        </label>
+          <div className="photo-text">
+            <button
+              type="button"
+              className="admin-btn primary"
+              onClick={() => document.getElementById("photo-input").click()}
+            >
+              {preview ? "Заменить фото" : "Добавить фото *"}
+            </button>
+            <p className="photo-hint">
+              {preview
+                ? "Фото добавлено ✓"
+                : "Фото обязательно — так анкеты получают больше лайков"}
+            </p>
+          </div>
+        </div>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-          Имя *
+        <div className="field">
+          <label>Имя *</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={50}
-            style={{
-              padding: "10px",
-              border: "1px solid #ddd",
-              borderRadius: "8px",
-              outline: "none",
-            }}
+            placeholder="Как вас зовут?"
           />
-        </label>
+        </div>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-          Возраст
+        <div className="field">
+          <label>Возраст *</label>
           <input
             type="number"
-            min={14}
+            min={18}
             max={99}
             value={age}
             onChange={(e) => setAge(e.target.value)}
-            style={{
-              padding: "10px",
-              border: "1px solid #ddd",
-              borderRadius: "8px",
-              outline: "none",
-            }}
+            placeholder="18"
           />
-        </label>
+        </div>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-          О себе
+        <div className="field">
+          <label>О себе</label>
           <textarea
             rows={4}
             maxLength={500}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
             placeholder="Расскажи о себе..."
-            style={{
-              padding: "10px",
-              border: "1px solid #ddd",
-              borderRadius: "8px",
-              outline: "none",
-              resize: "vertical",
-              fontFamily: "inherit",
-            }}
           />
-          <span style={{ fontSize: "0.75em", color: "#999", textAlign: "right" }}>
-            {bio.length}/500
-          </span>
-        </label>
+          <div className="counter">{bio.length}/500</div>
+        </div>
 
-        {error && (
-          <div style={{ color: "#d32f2f", fontSize: "0.9em" }}>{error}</div>
-        )}
+        {error && <div className="field-error">{error}</div>}
 
         <button
+          className="create-submit"
           type="submit"
           disabled={saving}
-          style={{
-            padding: "12px",
-            background: saving ? "#f8a5b0" : "#fd5068",
-            color: "#fff",
-            border: "none",
-            borderRadius: "8px",
-            cursor: saving ? "default" : "pointer",
-          }}
         >
           {saving ? "Создаю..." : "Создать анкету"}
         </button>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ReportButton from './ReportButton'
 
 export default function SwipeCard({ profile, onLike, onDislike, isMutual, onBack, canBack, enterFrom }) {
     const cardRef = useRef(null)
@@ -19,7 +20,7 @@ export default function SwipeCard({ profile, onLike, onDislike, isMutual, onBack
     const getX = (e) => (e.type.includes('touch') ? e.touches[0].clientX : e.clientX)
 
     const handleStart = (e) => {
-        // Клик по кнопке (стрелки галереи) — не запускаем перетаскивание
+        // Клик по кнопке (стрелки галереи, жалоба) — не запускаем перетаскивание
         if (e.target.closest('button')) return
         if (isAnimating.current) return
         isSwiping.current = true
@@ -138,6 +139,9 @@ export default function SwipeCard({ profile, onLike, onDislike, isMutual, onBack
                             ?
                         </div>
                     )}
+
+                    {/* Кнопка жалобы — поверх фото, уезжает вместе с карточкой */}
+                    <ReportButton reportedId={profile.user_id} />
 
                     {photos.length > 1 && (
                         <>
